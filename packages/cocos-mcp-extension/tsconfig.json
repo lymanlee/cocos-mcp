@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    {
+      "path": "../shared"
+    }
+  ],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "baseUrl": ".",
+    "paths": {
+      "@cocos-mcp/shared": [
+        "../shared"
+      ]
+    }
+  },
+  "include": [
+    "src/**/*.ts"
+  ]
+}

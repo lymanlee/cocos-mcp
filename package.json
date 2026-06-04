@@ -1,0 +1,16 @@
+{
+  "name": "cocos-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @cocos-mcp/shared && npm run build -w cocos-mcp-extension",
+    "typecheck": "npm run build -w @cocos-mcp/shared && npm run typecheck -w @cocos-mcp/shared && npm run typecheck -w cocos-mcp-extension",
+    "smoke:mcp": "node scripts/smoke-mcp.mjs",
+    "package:extension": "node scripts/package-extension.mjs",
+    "install:extension": "node scripts/install-extension.mjs",
+    "smoke:package": "node scripts/smoke-packaged-extension.mjs"
+  }
+}
