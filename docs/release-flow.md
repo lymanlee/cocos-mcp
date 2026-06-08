@@ -48,9 +48,23 @@ into the target project's `extensions/` directory.
 
 1. Restart or refresh Cocos Creator
 2. Confirm the extension loads
-3. Check that `127.0.0.1:3000/health` responds after startup
-4. Run the local smoke request script if the extension is active:
+3. Open `扩展 > Cocos MCP`
+4. Click `Start Server`
+5. Check that `127.0.0.1:3000/health` responds
+6. Run the local smoke request script:
 
 ```bash
 npm run smoke:mcp
+```
+
+7. Run the V2 smoke script if you want tool-surface and preview validation:
+
+```bash
+npm run smoke:v2
+```
+
+For a scene node plus component preview check:
+
+```bash
+npm run smoke:v2 -- --node-path=Canvas --component-type=cc.Widget
 ```

@@ -1,5 +1,6 @@
 export type FeatureKey =
   | "server.start"
+  | "debug.read"
   | "editor.read"
   | "project.read"
   | "project.write"

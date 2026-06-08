@@ -1,41 +1,66 @@
 import { ConsoleLogger } from "./core/logger";
 import { EmbeddedMcpServer } from "./mcp/server";
-import { createComponentTools } from "./mcp/tools/component-tools";
-import { createEditorTools } from "./mcp/tools/editor-tools";
-import { createSceneTools } from "./mcp/tools/scene-tools";
+import { createAssetTools } from "./mcp/tools/asset-tools";
+import { createComponentToolsV2 } from "./mcp/tools/component-tools-v2";
+import { createContextTools } from "./mcp/tools/context-tools";
+import { createDebugTools } from "./mcp/tools/debug-tools";
+import { createNodeTools } from "./mcp/tools/node-tools-v2";
+import { createPrefabTools } from "./mcp/tools/prefab-tools";
+import { createQueryTools } from "./mcp/tools/query-tools";
+import { createReferenceTools } from "./mcp/tools/reference-tools";
+import { createScriptTools } from "./mcp/tools/script-tools";
+import { createSnapshotTools } from "./mcp/tools/snapshot-tools";
+import { createUiTools } from "./mcp/tools/ui-tools";
+import { createValidationTools } from "./mcp/tools/validation-tools";
 import { EmbeddedHttpTransport } from "./mcp/transports/http-transport";
 import { DevelopmentEntitlementGate } from "./security/entitlement-gate";
+import { CocosAssetFacade } from "./services/asset-facade";
 import { ProjectContextService } from "./services/project-context";
 import { CocosSceneFacade } from "./services/scene-facade";
 import { ToolRegistry } from "./services/tool-registry";
+import { TelemetryService } from "./telemetry/telemetry-service";
 
 const logger = new ConsoleLogger("cocos-mcp-extension");
 const gate = new DevelopmentEntitlementGate();
 const projectContext = new ProjectContextService();
 const sceneFacade = new CocosSceneFacade();
-const registry = new ToolRegistry(gate);
-
-for (const tool of createEditorTools(projectContext, sceneFacade)) {
-  registry.register(tool);
-}
-
-for (const tool of createSceneTools(sceneFacade)) {
-  registry.register(tool);
-}
-
-for (const tool of createComponentTools(sceneFacade)) {
-  registry.register(tool);
-}
-
-const mcpServer = new EmbeddedMcpServer(registry, {
-  name: "cocos-mcp-extension",
-  version: "0.1.0",
+const assetFacade = new CocosAssetFacade();
+const telemetry = new TelemetryService(projectContext, logger);
+const registry = new ToolRegistry(gate, {
+  telemetry,
+  getSceneRevision: () => sceneFacade.getRevision(),
 });
+
+const mcpServer = new EmbeddedMcpServer(
+  registry,
+  {
+    name: "cocos-mcp-extension",
+    version: "0.1.0",
+  },
+  telemetry
+);
 
 const transport = new EmbeddedHttpTransport(mcpServer, logger, {
   host: "127.0.0.1",
   port: 3000,
 });
+
+registry.registerMany(
+  createContextTools(projectContext, sceneFacade, gate, () =>
+    transport.getStatus()
+  )
+);
+registry.registerMany(createAssetTools(assetFacade, sceneFacade));
+registry.registerMany(createPrefabTools(assetFacade, sceneFacade));
+registry.registerMany(createScriptTools(assetFacade, sceneFacade));
+registry.registerMany(createReferenceTools(assetFacade, sceneFacade));
+registry.registerMany(createQueryTools(sceneFacade));
+registry.registerMany(createNodeTools(sceneFacade));
+registry.registerMany(createComponentToolsV2(sceneFacade));
+registry.registerMany(createUiTools(sceneFacade));
+registry.registerMany(createSnapshotTools(sceneFacade));
+registry.registerMany(createValidationTools(sceneFacade));
+registry.registerMany(createDebugTools(telemetry, sceneFacade));
 
 export function load() {
   transport.start().catch((error) => {

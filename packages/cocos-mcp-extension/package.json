@@ -69,14 +69,19 @@
     "scene": {
       "script": "./dist/scene.js",
       "methods": [
-        "getSceneHierarchy",
-        "getSceneNode",
-        "listNodeComponents",
+        "getSceneInfo",
+        "getSceneTreeData",
+        "getNodeDetails",
         "getSceneRevision",
-        "createSceneNode",
-        "setSceneNodeProperty",
-        "addNodeComponent",
-        "setNodeComponentProperty"
+        "resolveNodeComponentReference",
+        "createNode",
+        "updateNodeProperty",
+        "addComponent",
+        "updateComponentProperty",
+        "createPrefabAsset",
+        "moveNode",
+        "deleteNode",
+        "removeComponent"
       ]
     }
   }

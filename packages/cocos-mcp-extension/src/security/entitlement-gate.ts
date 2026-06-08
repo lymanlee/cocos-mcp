@@ -11,11 +11,12 @@ export interface EntitlementGate {
 }
 
 export class DevelopmentEntitlementGate implements EntitlementGate {
-  private readonly snapshot: EntitlementSnapshot = {
-    mode: "development",
-    plan: "dev",
-    features: [
+  private readonly snapshot: EntitlementSnapshot;
+
+  constructor() {
+    const features: FeatureKey[] = [
       "server.start",
+      "debug.read",
       "editor.read",
       "project.read",
       "project.write",
@@ -23,8 +24,14 @@ export class DevelopmentEntitlementGate implements EntitlementGate {
       "scene.write",
       "component.read",
       "component.write",
-    ],
-  };
+    ];
+
+    this.snapshot = {
+      mode: "development",
+      plan: "dev",
+      features,
+    };
+  }
 
   async getSnapshot(): Promise<EntitlementSnapshot> {
     return this.snapshot;

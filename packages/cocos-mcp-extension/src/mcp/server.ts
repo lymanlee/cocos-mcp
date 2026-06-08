@@ -2,19 +2,23 @@ import {
   AppError,
   type JsonRpcRequest,
   type JsonRpcResponse,
+  normalizeErrorDetails,
 } from "@cocos-mcp/shared";
 import type { ToolRegistry } from "../services/tool-registry";
+import type { TelemetryService } from "../telemetry/telemetry-service";
 
 export class EmbeddedMcpServer {
   constructor(
     private readonly registry: ToolRegistry,
-    private readonly serverInfo: { name: string; version: string }
+    private readonly serverInfo: { name: string; version: string },
+    private readonly telemetry?: TelemetryService
   ) {}
 
   async handle(request: JsonRpcRequest): Promise<JsonRpcResponse | null> {
     try {
       switch (request.method) {
         case "initialize":
+          this.telemetry?.startSession(request);
           return this.success(request.id ?? null, {
             protocolVersion: "2025-11-25",
             capabilities: {
@@ -29,10 +33,16 @@ export class EmbeddedMcpServer {
             ? null
             : this.success(request.id, {});
         case "tools/list":
+          this.telemetry?.ensureSession(request, {
+            hostName: "implicit-client",
+          });
           return this.success(request.id ?? null, {
             tools: await this.registry.list(),
           });
         case "tools/call": {
+          this.telemetry?.ensureSession(request, {
+            hostName: "implicit-client",
+          });
           const params = this.asRecord(request.params);
           const name = String(params.name ?? "");
           const args = this.asRecord(params.arguments);
@@ -82,7 +92,11 @@ export class EmbeddedMcpServer {
           message: error.message,
           data: {
             appCode: error.code,
-            details: error.details,
+            details: normalizeErrorDetails(
+              error.code,
+              error.message,
+              error.details
+            ),
           },
         },
       };
