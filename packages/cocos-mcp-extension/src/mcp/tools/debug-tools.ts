@@ -104,6 +104,58 @@ export function createDebugTools(
         };
       },
     },
+    {
+      name: "debug_prefab_payload",
+      title: "Debug Prefab Payload",
+      description:
+        "Debug-only in-memory prefab payload generated from a scene node before asset-db write/import.",
+      feature: "debug.read",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target: {
+            type: "object",
+            properties: {
+              uuid: { type: "string" },
+              path: { type: "string" },
+              name: { type: "string" },
+            },
+            additionalProperties: false,
+          },
+          prefabName: { type: "string" },
+        },
+        required: ["target"],
+        additionalProperties: false,
+      },
+      handler: async (args: Record<string, unknown>) => {
+        const target = parseTargetSelector(args.target);
+        const targetIdentifier = await resolveSelectorForSceneFacade(
+          sceneFacade,
+          target
+        );
+        const prefabName =
+          typeof args.prefabName === "string" && args.prefabName.trim()
+            ? args.prefabName.trim()
+            : targetIdentifier.path?.split("/").filter(Boolean).at(-1) ??
+              "NewPrefab";
+
+        const payload = await sceneFacade.createPrefabAsset({
+          nodeUuid: targetIdentifier.uuid,
+          nodePath: targetIdentifier.path,
+          prefabName,
+        });
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Generated in-memory prefab payload for ${payload.sourceNode.path}.`,
+            },
+          ],
+          structuredContent: payload,
+        };
+      },
+    },
   ];
 }
 

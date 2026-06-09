@@ -126,6 +126,73 @@ function readVectorLike(value: unknown): Vector3Like | undefined {
   };
 }
 
+function parsePropertyPath(property: string): string[] {
+  return property
+    .split(".")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+function setNestedPropertyValue(
+  target: Record<string, unknown>,
+  property: string,
+  value: unknown
+): void {
+  const segments = parsePropertyPath(property);
+  if (segments.length === 0) {
+    throw new AppError(
+      "INVALID_ARGUMENT",
+      "component property path must not be empty"
+    );
+  }
+
+  let cursor: unknown = target;
+  for (const segment of segments.slice(0, -1)) {
+    if (Array.isArray(cursor)) {
+      const index = Number(segment);
+      if (!Number.isInteger(index) || index < 0 || index >= cursor.length) {
+        throw new AppError(
+          "INVALID_ARGUMENT",
+          `Invalid array index "${segment}" in property path "${property}"`
+        );
+      }
+      cursor = cursor[index];
+      continue;
+    }
+
+    if (!cursor || typeof cursor !== "object") {
+      throw new AppError(
+        "INVALID_ARGUMENT",
+        `Cannot resolve nested property path "${property}"`
+      );
+    }
+
+    cursor = (cursor as Record<string, unknown>)[segment];
+  }
+
+  const lastSegment = segments[segments.length - 1]!;
+  if (Array.isArray(cursor)) {
+    const index = Number(lastSegment);
+    if (!Number.isInteger(index) || index < 0) {
+      throw new AppError(
+        "INVALID_ARGUMENT",
+        `Invalid array index "${lastSegment}" in property path "${property}"`
+      );
+    }
+    cursor[index] = value;
+    return;
+  }
+
+  if (!cursor || typeof cursor !== "object") {
+    throw new AppError(
+      "INVALID_ARGUMENT",
+      `Cannot assign nested property path "${property}"`
+    );
+  }
+
+  (cursor as Record<string, unknown>)[lastSegment] = value;
+}
+
 function findNode(
   roots: LooseNode[],
   predicate: (node: LooseNode) => boolean
@@ -1382,7 +1449,11 @@ function updateComponentProperty(payload: {
       previewNode,
       payload.componentType
     );
-    previewComponent[payload.property] = payload.value;
+    setNestedPropertyValue(
+      previewComponent as Record<string, unknown>,
+      payload.property,
+      payload.value
+    );
 
     return createMutationResult({
       preview: true,
@@ -1395,7 +1466,11 @@ function updateComponentProperty(payload: {
     });
   }
 
-  component[payload.property] = payload.value;
+  setNestedPropertyValue(
+    component as Record<string, unknown>,
+    payload.property,
+    payload.value
+  );
   sceneRevision = nextRevision;
 
   return createMutationResult({

@@ -172,6 +172,7 @@ Validated directly in Cocos Creator:
 - `component_event_bind`
 - `component_event_unbind`
 - `scene_save`
+- `prefab_create`
 
 Additional event-flow validation completed:
 
@@ -237,11 +238,29 @@ Additional script-flow validation completed:
   - post-apply dump readback confirms referenced `value.uuid`
   - temporary validation component removed and `scene_save` completed
 
+Additional prefab-flow validation completed:
+
+- `prefab_create` verified for:
+  - custom script scalar field serialization
+  - custom script `Vec3` array serialization
+  - custom script asset reference serialization as `__uuid__`
+  - cross-subtree node/component references dropped to `null`
+  - precise `droppedReferences.field` paths such as:
+    - `nodes[0]`
+    - `labels[0]`
+    - `single.target`
+    - `entries[0].target`
+- `debug_prefab_payload` verified:
+  - exposes in-memory `createPrefabAsset()` payload before `asset-db create-asset`
+  - used to isolate prefab generation from asset-db persistence/import
+
 Validated diagnostics flows:
 
 - `npm run smoke:v2 -- --node-path=Canvas --component-type=cc.Widget`
 - `npm run telemetry:analyze -- --project=/Users/lymanli/Cocos/cocos-tutorial-mind-your-step-2d`
 - `debug_recent_operations`
+- `debug_component_dump`
+- `debug_prefab_payload`
 - apply replay with same `idempotencyKey`
 - `IDEMPOTENCY_CONFLICT` on same key with different apply payload
 

@@ -17,8 +17,8 @@ This repository contains a working Cocos Creator 3.8.8 extension with an embedde
 
 Current public tool count: `32`
 
-Current `tools/list` visible count in the real editor: `34`
-(`32` public + `2` debug)
+Current `tools/list` visible count in the real editor: `35`
+(`32` public + `3` debug)
 
 Context:
 
@@ -87,6 +87,7 @@ Development-only debug:
 
 - `debug_recent_operations`
 - `debug_component_dump`
+- `debug_prefab_payload`
 
 Current implementation depth:
 
@@ -186,6 +187,20 @@ Additional real-editor script validation completed:
   - verified for `clear`
   - real dump readback confirmed referenced `value.uuid` mutations
   - test scene state restored and saved after validation
+
+Additional real-editor prefab serialization validation completed:
+
+- `prefab_create`
+  - verified `cc.Widget` prefab serialization
+  - verified custom script scalar fields
+  - verified custom script `Vec3` arrays
+  - verified custom script asset references serialize as `__uuid__`
+  - verified out-of-scope node/component references are dropped to `null`
+  - verified `droppedReferences.field` reports precise paths such as
+    `nodes[0]`, `single.target`, `entries[0].target`
+- `debug_prefab_payload`
+  - verified in-memory prefab payload inspection before asset-db write/import
+  - used to isolate prefab generation vs asset-db persistence behavior
 
 Additional real-editor event validation completed:
 

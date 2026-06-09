@@ -811,9 +811,8 @@ export class CocosSceneFacade implements SceneFacade {
         request.componentType,
         request.property
       );
-    const nextDump = this.cloneDump(propertyDump);
+    const nextDump = this.buildUpdatedPropertyDump(propertyDump, request.value);
     nextDump.path = propertyPath;
-    nextDump.value = request.value;
 
     const undoId = await this.beginRecording(nodeUuid);
     let cancel = true;
@@ -1901,15 +1900,15 @@ export class CocosSceneFacade implements SceneFacade {
     normalizedType: string,
     sourceDump: Record<string, unknown>
   ): string {
-    if (normalizedType.startsWith("cc.")) {
-      return normalizedType;
-    }
-
     const cid =
       typeof sourceDump.cid === "string" && sourceDump.cid.trim()
         ? sourceDump.cid.trim()
         : null;
-    return cid ?? normalizedType;
+    if (cid) {
+      return cid;
+    }
+
+    return normalizedType;
   }
 
   private isCustomScriptComponent(
@@ -2158,11 +2157,13 @@ export class CocosSceneFacade implements SceneFacade {
 
     if (Array.isArray(value)) {
       return value
-        .map((entry) =>
+        .map((entry, index) =>
           this.serializeCustomScriptFieldValue(
-            fieldName,
+            `${fieldName}[${index}]`,
             componentType,
-            { value: entry, type: fieldRecord.type, extends: fieldRecord.extends },
+            this.isFieldRecordLike(entry)
+              ? (entry as Record<string, unknown>)
+              : this.buildNestedFieldRecord(fieldRecord, entry),
             nodeRecordIds,
             componentRecordIds,
             droppedReferences
@@ -2242,7 +2243,98 @@ export class CocosSceneFacade implements SceneFacade {
       return this.toSize(value as { width?: unknown; height?: unknown });
     }
 
+    const serializedObject = this.serializePlainCustomObject(
+      fieldName,
+      componentType,
+      value as Record<string, unknown>,
+      nodeRecordIds,
+      componentRecordIds,
+      droppedReferences
+    );
+    if (serializedObject !== undefined) {
+      return serializedObject;
+    }
+
     return undefined;
+  }
+
+  private serializePlainCustomObject(
+    fieldName: string,
+    componentType: string,
+    value: Record<string, unknown>,
+    nodeRecordIds: Map<string, number>,
+    componentRecordIds: Map<string, number>,
+    droppedReferences: PrefabDroppedReference[]
+  ): Record<string, unknown> | undefined {
+    const result: Record<string, unknown> = {};
+    let hasSerializedField = false;
+
+    for (const [key, entry] of Object.entries(value)) {
+      const childRecord = this.isFieldRecordLike(entry)
+        ? (entry as Record<string, unknown>)
+        : { value: entry };
+      const serializedValue = this.serializeCustomScriptFieldValue(
+        `${fieldName}.${key}`,
+        componentType,
+        childRecord,
+        nodeRecordIds,
+        componentRecordIds,
+        droppedReferences
+      );
+      if (serializedValue !== undefined) {
+        result[key] = serializedValue;
+        hasSerializedField = true;
+      }
+    }
+
+    return hasSerializedField ? result : undefined;
+  }
+
+  private buildNestedFieldRecord(
+    parentFieldRecord: Record<string, unknown>,
+    entry: unknown
+  ): Record<string, unknown> {
+    const nested: Record<string, unknown> = { value: entry };
+    if (typeof parentFieldRecord.type === "string") {
+      nested.type = this.normalizeCollectionElementType(parentFieldRecord.type);
+    }
+    if (Array.isArray(parentFieldRecord.extends)) {
+      nested.extends = parentFieldRecord.extends;
+    }
+    return nested;
+  }
+
+  private normalizeCollectionElementType(type: string): string {
+    const trimmed = type.trim();
+    if (!trimmed) {
+      return trimmed;
+    }
+
+    if (trimmed.endsWith("[]")) {
+      return trimmed.slice(0, -2).trim();
+    }
+
+    const arrayMatch = trimmed.match(/^Array<(.+)>$/);
+    if (arrayMatch) {
+      return arrayMatch[1].trim();
+    }
+
+    return trimmed;
+  }
+
+  private isFieldRecordLike(value: unknown): boolean {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return false;
+    }
+
+    const record = value as Record<string, unknown>;
+    return (
+      "value" in record ||
+      "type" in record ||
+      "extends" in record ||
+      "readonly" in record ||
+      "visible" in record
+    );
   }
 
   private toWidgetTargetRef(
@@ -2414,14 +2506,93 @@ export class CocosSceneFacade implements SceneFacade {
       componentUuid,
       componentType
     );
+    const segments = this.parsePropertyPath(property);
+    if (segments.length === 0) {
+      throw new AppError(
+        "INVALID_ARGUMENT",
+        "Component property path must not be empty"
+      );
+    }
+
+    let dump = this.readDumpAtPath(
+      nodeDump,
+      `__comps__.${componentIndex}.value.${segments[0]}`
+    );
+    for (const segment of segments.slice(1)) {
+      dump = this.resolveNestedDumpSegment(dump, segment, property);
+    }
 
     return {
       path: `__comps__.${componentIndex}.${property}`,
-      dump: this.readDumpAtPath(
-        nodeDump,
-        `__comps__.${componentIndex}.value.${property}`
-      ),
+      dump,
     };
+  }
+
+  private parsePropertyPath(property: string): string[] {
+    return property
+      .split(".")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  }
+
+  private resolveNestedDumpSegment(
+    currentDump: RawPropertyDump,
+    segment: string,
+    fullProperty: string
+  ): RawPropertyDump {
+    if (currentDump.isArray || Array.isArray(currentDump.value)) {
+      const index = Number(segment);
+      if (!Number.isInteger(index) || index < 0) {
+        throw new AppError(
+          "INVALID_ARGUMENT",
+          `Property path "${fullProperty}" requires a numeric array index at segment "${segment}"`
+        );
+      }
+
+      const entries = Array.isArray(currentDump.value) ? currentDump.value : [];
+      const existing = entries[index];
+      if (existing && typeof existing === "object") {
+        return existing as RawPropertyDump;
+      }
+
+      const template = this.readCollectionElementTemplate(currentDump);
+      if (template) {
+        return this.cloneDump(template);
+      }
+    }
+
+    const value = currentDump.value;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const nested = (value as Record<string, unknown>)[segment];
+      if (nested && typeof nested === "object") {
+        return nested as RawPropertyDump;
+      }
+    }
+
+    throw new AppError(
+      "INVALID_ARGUMENT",
+      `Property dump was not found at nested segment "${segment}" for path "${fullProperty}"`
+    );
+  }
+
+  private readCollectionElementTemplate(
+    dump: RawPropertyDump
+  ): RawPropertyDump | null {
+    const explicit = dump.elementTypeData;
+    if (explicit && typeof explicit === "object") {
+      return explicit as RawPropertyDump;
+    }
+
+    if (Array.isArray(dump.value)) {
+      const firstObject = dump.value.find(
+        (entry) => entry && typeof entry === "object"
+      );
+      if (firstObject && typeof firstObject === "object") {
+        return firstObject as RawPropertyDump;
+      }
+    }
+
+    return null;
   }
 
   private resolveComponentIndex(
@@ -2541,6 +2712,94 @@ export class CocosSceneFacade implements SceneFacade {
 
   private cloneDump(dump: RawPropertyDump): RawPropertyDump {
     return JSON.parse(JSON.stringify(dump)) as RawPropertyDump;
+  }
+
+  private buildUpdatedPropertyDump(
+    propertyDump: RawPropertyDump,
+    value: unknown
+  ): RawPropertyDump {
+    const nextDump = this.cloneDump(propertyDump);
+    nextDump.value = this.encodeValueForDump(nextDump, value);
+    return nextDump;
+  }
+
+  private encodeValueForDump(templateDump: RawPropertyDump, value: unknown): unknown {
+    if (templateDump.isArray || Array.isArray(templateDump.value)) {
+      if (!Array.isArray(value)) {
+        throw new AppError(
+          "INVALID_ARGUMENT",
+          `Expected an array value for property type "${templateDump.type ?? "array"}"`
+        );
+      }
+
+      const elementTemplate = this.readCollectionElementTemplate(templateDump);
+      if (!elementTemplate) {
+        return value;
+      }
+
+      return value.map((entry) =>
+        this.buildCollectionElementDump(elementTemplate, entry)
+      );
+    }
+
+    if (
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      templateDump.value &&
+      typeof templateDump.value === "object" &&
+      !Array.isArray(templateDump.value) &&
+      this.isStructuredFieldRecordMap(
+        templateDump.value as Record<string, unknown>
+      )
+    ) {
+      const templateFields = templateDump.value as Record<string, unknown>;
+      const inputFields = value as Record<string, unknown>;
+      const result: Record<string, unknown> = {};
+
+      for (const [key, templateField] of Object.entries(templateFields)) {
+        if (this.isFieldRecordLike(templateField)) {
+          const nextField = this.cloneDump(templateField as RawPropertyDump);
+          if (Object.prototype.hasOwnProperty.call(inputFields, key)) {
+            nextField.value = this.encodeValueForDump(nextField, inputFields[key]);
+          }
+          result[key] = nextField;
+          continue;
+        }
+
+        if (Object.prototype.hasOwnProperty.call(inputFields, key)) {
+          result[key] = inputFields[key];
+        } else {
+          result[key] = templateField;
+        }
+      }
+
+      for (const [key, inputField] of Object.entries(inputFields)) {
+        if (!(key in result)) {
+          result[key] = inputField;
+        }
+      }
+
+      return result;
+    }
+
+    return value;
+  }
+
+  private buildCollectionElementDump(
+    elementTemplate: RawPropertyDump,
+    value: unknown
+  ): RawPropertyDump {
+    const nextElement = this.cloneDump(elementTemplate);
+    nextElement.value = this.encodeValueForDump(nextElement, value);
+    return nextElement;
+  }
+
+  private isStructuredFieldRecordMap(
+    value: Record<string, unknown>
+  ): boolean {
+    const entries = Object.values(value);
+    return entries.length > 0 && entries.every((entry) => this.isFieldRecordLike(entry));
   }
 
   private async assertExpectedRevision(
